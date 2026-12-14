@@ -2,6 +2,125 @@
 
 We study how people steer conversations with language models, how those steering behaviors can be classified, and how steering relates to observed satisfaction and dissatisfaction. The numbered notebooks cover data preparation, annotation, classifier development, and episode-level analysis. [Notebook index](notebooks/README.md)
 
+## Conversational Steering Companion
+
+The Conversational Steering Companion brings our capstone research to life through an interactive AI application that helps users understand and improve how they steer conversations with language models.
+
+[![Launch the Companion](https://img.shields.io/badge/Launch-Steering%20Companion-087E83?style=for-the-badge&logo=streamlit&logoColor=white)](https://conversational-steering-companion.streamlit.app/)
+
+The application integrates our eight-category steering taxonomy, trained classification models, historical conversation benchmarks, dissatisfaction detection, and research-informed recommendation engine into a live conversational experience.
+
+### Explore the Companion
+
+The Companion provides four complementary analytical views that help users understand their conversational behavior and identify opportunities to improve their interactions with AI.
+
+#### Overview
+
+Discover the steering tactics detected in your latest prompt, explore estimated dissatisfaction, and receive recommendations for your next interaction.
+
+![Steering Companion Overview](figures/Steering%20Companion%20Overview.png)
+
+#### Your Steering Profile
+
+Explore the prevalence of different steering tactics throughout your current task and compare your conversational patterns with historical research conversations. The visualization combines your observed steering behavior with historical averages and interquartile ranges.
+
+![Your Steering Profile](figures/Your_Steering_Profile.png)
+
+#### Steering Over Time
+
+Observe how your use of different steering tactics evolves across successive prompts. Select individual tactics to highlight their trajectories and explore how your conversational approach develops as a task progresses.
+
+![Steering Over Time](figures/Steering%20Companion%20-%20Steering%20Over%20Time.png)
+
+#### Dissatisfaction Over Time
+
+Explore estimated dissatisfaction across individual prompts, identify changes in conversational dynamics, and observe how recent dissatisfaction evolves throughout a task.
+
+![Dissatisfaction Over Time](figures/dissatisfaction_shot.png)
+
+### Personalized Recommendations and Guided Responses
+
+The Companion offers two recommendation styles:
+
+- **General Guidance:** Research-informed recommendations derived from historical conversational steering patterns.
+- **Tailored Guidance:** Context-aware recommendations that personalize, reprioritize, or generate steering suggestions based on the conversation's content and progress.
+
+Users can also choose how guidance is delivered:
+
+- **Companion Only:** Receive steering recommendations alongside the conversation.
+- **Companion + Chat:** Incorporate relevant steering guidance directly into the AI assistant's responses.
+
+The **Use suggestion** feature transforms Tailored Guidance into an editable follow-up prompt, while **How this response was guided** provides visibility into the additional instructions associated with an augmented response.
+
+Recommendations remain accessible across all four analytical views.
+
+### Interactive Walkthroughs
+
+Two independent interactive walkthroughs introduce the application's capabilities through a sample business conversation.
+
+| Walkthrough | Experience |
+| --- | --- |
+| **Explore the Steering Companion** | Submit example prompts, discover steering tactics, explore historical comparisons, and observe changes in steering and dissatisfaction. |
+| **Explore the Chat Controls** | Compare General and Tailored Guidance, incorporate steering guidance into AI responses, and explore conversation and task management. |
+
+Both walkthroughs use precomputed examples and analytical results without consuming hosted inference requests.
+
+The application supports desktop and mobile devices, with automatic workspace layout detection.
+
+[**Explore the Conversational Steering Companion**](https://conversational-steering-companion.streamlit.app/)
+
+### Run the Companion Locally
+
+The Companion uses Python 3.11 and a dedicated dependency environment. Its trained runtime models, historical benchmarks, recommendation library, and interactive demonstration assets are included in the repository.
+
+Clone the repository:
+
+```sh
+git clone https://github.com/fagan2888/The_Conversationalists.git
+cd The_Conversationalists
+```
+
+Create and activate a virtual environment.
+
+In Windows PowerShell:
+
+```powershell
+py -3.11 -m venv .venv-companion
+.\.venv-companion\Scripts\Activate.ps1
+```
+
+In Bash:
+
+```bash
+python3.11 -m venv .venv-companion
+source .venv-companion/bin/activate
+```
+
+Install the application dependencies:
+
+```sh
+python -m pip install -r companion/requirements.txt
+```
+
+Create a `.env` file in the repository root containing your own [Groq API key](https://console.groq.com/keys):
+
+```dotenv
+GROQ_API_KEY=your_api_key_here
+COMPANION_PUBLIC_MODE=true
+```
+
+Keep API credentials outside version control.
+
+Launch the application from the repository root:
+
+```sh
+python -m streamlit run companion/app.py
+```
+
+The Companion performs steering classification, dissatisfaction inference, historical comparisons, and research-based recommendations using its local analytical models and artifacts. Groq provides hosted conversational generation and contextual recommendations.
+
+The interactive walkthroughs use [Driver.js](https://driverjs.com/), distributed under the MIT License. Its license is included with the [walkthrough assets](companion/assets/spotlight/license).
+
 ## Run in Deepnote
 
 [Launch the full repository in Deepnote](https://deepnote.com/launch?url=https%3A%2F%2Fgithub.com%2Ffagan2888%2FThe_Conversationalists) to create a project in your own workspace with the notebooks, helper scripts, and dependency files. To open one notebook, choose **Launch** beside its title in the [notebook index](notebooks/README.md#notebooks).
