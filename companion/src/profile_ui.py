@@ -73,7 +73,9 @@ from .steering_profile import (
     trajectory_for_turn,
 )
 
+from .spotlight_ui import anchor_context
 from .outcome_ui import render_outcome_overview
+from .presentation import OUTCOME_LABELS, TACTIC_SHORT_NAMES, TACTIC_DEFINITIONS
 
 from .ui_theme import (
     DSAT_COLOR,
@@ -205,7 +207,7 @@ def _turn_axis(max_position):
 
     return alt.X(
         "position:Q",
-        title="Task turn",
+        title="Prompt number",
         scale=alt.Scale(
             domain=[1, max(2, max_position)],
             nice=False,
@@ -264,7 +266,7 @@ def _select_reference(key):
     """
 
     return st.selectbox(
-        "Historical reference",
+        "Research comparison group",
         options=REFERENCE_POPULATIONS,
         index=REFERENCE_POPULATIONS.index(
             PRIMARY_REFERENCE
@@ -286,6 +288,7 @@ def render_profile(
     state: dict,
     display_names: dict,
     qa_enabled: bool = False,
+    *, spotlight_target=None,
 ):
     """
     Compare the current task's cumulative steering profile
@@ -300,14 +303,12 @@ def render_profile(
     removing the corresponding live steering measurement.
     """
 
-    st.markdown("**Cumulative Steering Profile**")
-
     task_turns = current_task_turns(state)
 
     if not task_turns:
-
         st.caption(
-            "Submit a prompt to begin building a steering profile."
+            "Start chatting to discover which steering techniques "
+            "you use and how your patterns compare with our research."
         )
 
         return
@@ -321,9 +322,8 @@ def render_profile(
 
     st.caption(
         f"Task {state['task_number']} · "
-        f"Turn {profile['position']} · "
-        f"{profile['n_available_turns']}/"
-        f"{profile['n_observed_turns']} predictions available"
+        f"{profile['n_available_turns']} of "
+        f"{profile['n_observed_turns']} prompts analyzed"
     )
 
     # Expose alternative historical populations only
@@ -339,7 +339,8 @@ def render_profile(
         population = PRIMARY_REFERENCE
 
         st.caption(
-            "Compared with Lower Aggravation conversations"
+            "Compared with research conversations showing "
+            "lower estimated dissatisfaction over the task."
         )
 
     service = _available_benchmark_service()
@@ -384,6 +385,9 @@ def render_profile(
             row["label"],
         )
 
+        row["short_name"] = TACTIC_SHORT_NAMES[row["label"]]
+        row["definition"] = TACTIC_DEFINITIONS[row["label"]]
+
     frame = pd.DataFrame(rows)
 
     # --------------------------------------------------------
@@ -393,9 +397,9 @@ def render_profile(
     base = alt.Chart(frame).encode(
 
         y=alt.Y(
-            "tactic:N",
+            "short_name:N",
             title=None,
-            sort=TACTIC_ORDER,
+            sort=[TACTIC_SHORT_NAMES[label] for label in STEERING_LABELS],
             axis=alt.Axis(
                 labelOverlap=False,
                 labelFontSize=11,
@@ -428,7 +432,7 @@ def render_profile(
             x=alt.X(
                 "density_p25:Q",
                 scale=density_scale,
-                title="Cumulative density",
+                title="Share of prompts",
                 axis=alt.Axis(format=".0%"),
             ),
 
@@ -452,7 +456,7 @@ def render_profile(
 
             x=alt.X(
                 "observed_density:Q",
-                title="Cumulative density",
+                title="Share of prompts",
                 scale=density_scale,
                 axis=alt.Axis(format=".0%"),
             ),
@@ -471,14 +475,15 @@ def render_profile(
                     "display_name:N",
                     title="Tactic",
                 ),
+                alt.Tooltip("definition:N", title="Meaning"),
                 alt.Tooltip(
                     "observed_count:Q",
-                    title="Occurrences",
+                    title="Prompts using this tactic",
                     format="d",
                 ),
                 alt.Tooltip(
                     "observed_density:Q",
-                    title="Observed density",
+                    title="Your share of prompts",
                     format=".1%",
                 ),
             ],
@@ -511,9 +516,10 @@ def render_profile(
                     "display_name:N",
                     title="Tactic",
                 ),
+                alt.Tooltip("definition:N", title="Meaning"),
                 alt.Tooltip(
                     "mean_density:Q",
-                    title="Historical mean",
+                    title="Research average",
                     format=".1%",
                 ),
                 alt.Tooltip(
@@ -535,14 +541,16 @@ def render_profile(
         )
     )
 
-    _show_chart(
-        interval + observed + historical_mean,
-        PROFILE_CHART_HEIGHT,
-    )
+    with anchor_context(st, spotlight_target, "profile"):
+        _show_chart(
+            interval + observed + historical_mean,
+            PROFILE_CHART_HEIGHT,
+        )
 
     st.caption(
-        "Colored bar: observed density · Marker: historical mean "
-        "· Shading: historical interquartile range."
+        "Bars show the share of your analyzed prompts using each "
+        "steering tactic. Markers show research averages; shaded "
+        "ranges show the middle 50% of research observations."
     )
 
     # --------------------------------------------------------
@@ -574,8 +582,7 @@ def render_profile(
         )
 
     st.caption(
-        "Historical ranges describe variation, "
-        "not optimal steering targets."
+        "Compare your steering patterns with historical research conversations."
     )
 
 # ============================================================
@@ -633,6 +640,7 @@ def _render_employed_trajectory(
     state: dict,
     display_names: dict,
     task_turns: list,
+    *, spotlight_target=None,
 ):
     """
     Render the cumulative densities of all employed tactics.
@@ -732,6 +740,9 @@ def _render_employed_trajectory(
                 "display_name":
                     display_names.get(label, label),
 
+                "short_name": TACTIC_SHORT_NAMES[label],
+                "definition": TACTIC_DEFINITIONS[label],
+
                 "observed":
                     snapshot["tactics"][label]["density"],
 
@@ -787,13 +798,18 @@ def _render_employed_trajectory(
     # Scope the selection to the active analytical task
     # so a new task starts with an independent selection.
 
+    short_names_by_code = {
+        TACTIC_CODES[label]: TACTIC_SHORT_NAMES[label]
+        for label in active_labels
+    }
+
     selected_codes = st.pills(
         "Highlight steering tactics",
         options=active_codes,
+        format_func=short_names_by_code.__getitem__,
         selection_mode="multi",
         default=[],
         key=f"trajectory_highlight_{state['task_id']}",
-        label_visibility="collapsed",
     )
 
     # An empty selection means all trajectories are visible
@@ -839,7 +855,7 @@ def _render_employed_trajectory(
 
         y=_density_axis(
             "observed:Q",
-            "Cumulative density",
+            "Share of prompts",
         ),
 
         detail=[
@@ -855,16 +871,17 @@ def _render_employed_trajectory(
                 "display_name:N",
                 title="Tactic",
             ),
+            alt.Tooltip("definition:N", title="Meaning"),
 
             alt.Tooltip(
                 "position:Q",
-                title="Task turn",
+                title="Prompt number",
                 format="d",
             ),
 
             alt.Tooltip(
                 "observed:Q",
-                title="Cumulative density",
+                title="Share of prompts",
                 format=".1%",
             ),
 
@@ -892,18 +909,18 @@ def _render_employed_trajectory(
 
     color_encoding = alt.Color(
 
-        "tactic:N",
+        "short_name:N",
 
         title=None,
 
         scale=alt.Scale(
-            domain=active_codes,
+            domain=[short_names_by_code[code] for code in active_codes],
             range=active_colors,
         ),
 
         legend=alt.Legend(
             orient="top",
-            columns=4,
+            columns=2,
             symbolType="stroke",
         ),
     )
@@ -992,14 +1009,17 @@ def _render_employed_trajectory(
         opacity="independent",
     )
 
-    _show_chart(
-        chart,
-        250,
-    )
+    with anchor_context(st, spotlight_target, "trajectory"):
+        _show_chart(
+            chart,
+            250,
+        )
 
     st.caption(
-        "Select tactics to highlight. "
-        "Deselect all to restore every line."
+        "Each line tracks the share of your analyzed prompts "
+        "using a steering tactic as your task progresses. "
+        "Select tactics to highlight them; clear your selection "
+        "to show every line."
     )
 
     # ========================================================
@@ -1020,6 +1040,7 @@ def render_trajectory(
     state: dict,
     display_names: dict,
     qa_enabled: bool = False,
+    *, spotlight_target=None,
 ):
     """
     Display one selected tactic's cumulative density across
@@ -1030,14 +1051,12 @@ def render_trajectory(
     matched independently to that exact position.
     """
 
-    st.markdown("**Steering Trajectory**")
-
     task_turns = current_task_turns(state)
 
     if not task_turns:
-
         st.caption(
-            "Submit a prompt to begin building a trajectory."
+            "As you chat, this chart will show how your use of "
+            "different steering techniques changes over time."
         )
 
         return
@@ -1050,6 +1069,7 @@ def render_trajectory(
             state,
             display_names,
             task_turns,
+            spotlight_target=spotlight_target,
         )
 
         return
@@ -1064,7 +1084,7 @@ def render_trajectory(
             *STEERING_LABELS,
         ],
         format_func=lambda item: (
-            "All employed tactics"
+            "All detected tactics"
             if item == "all_employed"
             else (
                 f"{TACTIC_CODES[item]} · "
@@ -1186,7 +1206,7 @@ def render_trajectory(
 
             y=_density_axis(
                 "reference:Q",
-                "Cumulative density",
+                "Share of prompts",
             ),
 
             detail="segment:N",
@@ -1194,7 +1214,7 @@ def render_trajectory(
             tooltip=[
                 alt.Tooltip(
                     "position:Q",
-                    title="Task turn",
+                    title="Prompt number",
                     format="d",
                 ),
                 alt.Tooltip(
@@ -1224,15 +1244,15 @@ def render_trajectory(
         _with_segments(frame, "observed")
     ).encode(
         x=x,
-        y=_density_axis("observed:Q", "Cumulative density"),
+        y=_density_axis("observed:Q", "Share of prompts"),
         detail="segment:N",
         order=alt.Order("position:Q"),
         tooltip=[
             alt.Tooltip(
-                "position:Q", title="Task turn", format="d"
+                "position:Q", title="Prompt number", format="d"
             ),
             alt.Tooltip(
-                "observed:Q", title="Observed density", format=".1%"
+                "observed:Q", title="Your usage", format=".1%"
             ),
             alt.Tooltip(
                 "available_predictions:Q",
@@ -1282,8 +1302,8 @@ def render_trajectory(
     )
 
     st.caption(
-        "Solid: observed density · Dashed: historical mean "
-        "· Shaded intervals: historical interquartile range."
+        "Solid line: your usage. Dashed line: research average. "
+        "Shaded range: middle 50% of research observations."
     )
 
     eligible = int(frame["reference"].notna().sum())
@@ -1303,7 +1323,7 @@ def render_trajectory(
 # 7. CONVERSATIONAL OUTCOME TRAJECTORY
 # ============================================================
 
-def render_outcome_trajectory(state: dict):
+def render_outcome_trajectory(state: dict, *, spotlight_target=None):
     """
     Visualize stored DSAT and Aggravation measurements.
 
@@ -1323,7 +1343,8 @@ def render_outcome_trajectory(state: dict):
     - Preserve semantic colors and original task positions.
     - Reduce visual markers, not analytical observations.
     """
-    render_outcome_overview(state)
+    with anchor_context(st, spotlight_target, "outcomes"):
+        render_outcome_overview(state)
 
     task_turns = current_task_turns(state)
 
@@ -1371,6 +1392,9 @@ def render_outcome_trajectory(state: dict):
         frames.append(_with_segments(series, "score"))
 
     chart_frame = pd.concat(frames, ignore_index=True)
+    chart_frame["outcome_label"] = chart_frame["outcome"].map(
+        OUTCOME_LABELS
+    )
 
     # --------------------------------------------------------
     # 7.2 Shared coordinates and semantic colors
@@ -1380,21 +1404,25 @@ def render_outcome_trajectory(state: dict):
         x=x,
         y=alt.Y(
             "score:Q",
-            title="Score",
+            title="Dissatisfaction score",
             scale=alt.Scale(domain=[0, 1]),
             axis=alt.Axis(format=".2f"),
         ),
         color=alt.Color(
-            "outcome:N",
+            "outcome_label:N",
             title=None,
             scale=alt.Scale(
-                domain=["DSAT", "Aggravation"],
+                domain=[
+                    OUTCOME_LABELS["DSAT"],
+                    OUTCOME_LABELS["Aggravation"],
+                ],
                 range=[DSAT_COLOR, AGGRAVATION_COLOR],
             ),
             legend=alt.Legend(
                 orient="top",
                 direction="horizontal",
                 symbolType="stroke",
+                labelLimit=200,
             ),
         ),
         detail=[
@@ -1404,13 +1432,13 @@ def render_outcome_trajectory(state: dict):
         order=alt.Order("position:Q"),
         tooltip=[
             alt.Tooltip(
-                "outcome:N", title="Measurement"
+                "outcome_label:N", title="Measurement"
             ),
             alt.Tooltip(
-                "position:Q", title="Task turn", format="d"
+                "position:Q", title="Prompt number", format="d"
             ),
             alt.Tooltip(
-                "score:Q", title="Score", format=".3f"
+                "score:Q", title="Dissatisfaction score", format=".3f"
             ),
         ],
     )
@@ -1435,11 +1463,15 @@ def render_outcome_trajectory(state: dict):
         groupby=["outcome", "segment"],
     )
 
-    _show_chart(lines + points, 220)
+    with anchor_context(st, spotlight_target, "outcome_chart"):
+        _show_chart(lines + points, 220)
 
     st.caption(
-        "Aggravation: trailing two-turn mean of "
-        "available DSAT scores."
+        "Estimated Dissatisfaction reflects signs of "
+        "dissatisfaction in each prompt. Recent Dissatisfaction "
+        "averages available scores across your latest two "
+        "prompts in the task. Scores range from 0 to 1; higher "
+        "values indicate stronger estimated signs of dissatisfaction."
     )
 
 # ============================================================

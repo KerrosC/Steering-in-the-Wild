@@ -22,6 +22,7 @@ from .recommendation_service import record_display
 from .benchmark_service import TACTIC_CODES
 from .conversation_state import current_task_turns
 from .ui_theme import render_tactic_labels
+from .presentation import TACTIC_NAMES
 
 # ============================================================
 # 1. USER-FACING GUIDANCE
@@ -65,21 +66,19 @@ def recommendation_tactic_labels(message):
 
 def recommendation_provenance(message):
     """
-    Return the user-facing provenance label, when applicable.
+    Return accessible recommendation provenance labels.
 
-    Historical evidence and generated recommendations must
-    remain distinguishable.
+    Distinguish contextually adapted research recommendations
+    from newly generated recommendations.
     """
     source = message.get("source")
 
     if source == "historical":
-        return "Personalized"
-
+        return "Adapted from research"
     if source == "generated":
-        return "LLM-generated"
+        return "AI-generated"
 
     return None
-
 
 def is_historical_fallback(record, intelligence, turn):
     """
@@ -128,8 +127,8 @@ def render_guidance_source(record, state, intelligence):
 
     if is_historical_fallback(record, intelligence, latest):
         st.caption(
-            "Historical guidance — contextual recommendations "
-            "are temporarily unavailable."
+            "Showing General Guidance because Tailored Guidance "
+            "is temporarily unavailable."
         )
 
 
@@ -139,9 +138,9 @@ def render_recommendation_card(message):
     taxonomy tags and wording across workspace layouts.
     """
     role_labels = {
-        "opening": "OPENING SUGGESTION",
-        "primary": "PRIMARY SUGGESTION",
-        "supplementary": "ADDITIONAL SUGGESTION",
+        "opening": "GET STARTED",
+        "primary": "RECOMMENDED NEXT STEP",
+        "supplementary": "ANOTHER APPROACH",
     }
 
     role = message.get("role")
@@ -163,7 +162,7 @@ def render_recommendation_card(message):
         if labels:
             render_tactic_labels(
                 labels,
-                TACTIC_CODES,
+                TACTIC_NAMES,
             )
 
         # Contextual wording is generated text. Present it as
@@ -191,16 +190,16 @@ def render_recommendations(
     rendered. Presentation must not perform model inference.
     """
     if record is None:
-        st.markdown("**Suggested Next Step**")
-        st.caption("Awaiting current response.")
+        st.markdown("**Improve Your Next Prompt**")
+        st.caption("Suggestions will appear after the AI responds.")
         return None
 
     position = record["position"]
 
     heading = (
-        "Starting Your Task"
+        "Start Your Conversation"
         if position == 0
-        else "Suggested Next Step"
+        else "Improve Your Next Prompt"
     )
 
     st.markdown(f"**{heading}**")
@@ -214,16 +213,16 @@ def render_recommendations(
     status = record["status"]
 
     if status == "suppressed":
-        st.caption("No additional steering suggestion is needed.")
+        st.caption("No additional guidance right now. Continue chatting normally.")
         return record
 
     if status != "ready":
         st.caption(
-            "Guidance unavailable. Continue chatting normally."
+            "Suggestions are temporarily unavailable. You can continue chatting."
         )
 
         if status == "blocked_by_missing_history":
-            st.caption("Start a new task to restore guidance.")
+            st.caption("Start a new task to restart the Companion's analysis.")
 
         return None
 
@@ -249,16 +248,18 @@ def render_recommendations(
     ):
         if position == 0:
             st.markdown(
-                "Opening guidance is selected using historical "
-                "opening-prompt patterns and their associations "
-                "with Aggravation."
+                "These suggestions draw on patterns we observed "
+                "in the opening prompts of real human–AI "
+                "conversations and their relationship with "
+                "subsequent estimated dissatisfaction."
             )
 
         elif record.get("guidance_source") == "contextual":
             st.markdown(
-                "Suggestions are selected or generated using "
-                "recent conversational context and available "
-                "historical recommendation candidates."
+                "The Companion considers what you have been "
+                "discussing and how you have been guiding the AI. "
+                "It can adapt recommendations from our research "
+                "or generate new suggestions when appropriate."
             )
 
             for message in messages:
@@ -326,11 +327,6 @@ def render_recommendations(
                         f"{role} targets: {', '.join(targets)}"
                     )
 
-        st.caption(
-            "Optional guidance, not a guaranteed improvement. "
-            "Historical associations do not establish causal "
-            "recommendation effectiveness."
-        )
 
     return record
 

@@ -38,6 +38,8 @@ DESIGN PRINCIPLES
 - Allow inspection of earlier turns without changing state.
 """
 
+from contextlib import nullcontext
+
 import pandas as pd
 import streamlit as st
 
@@ -47,7 +49,9 @@ from .outcome_ui import (
     render_outcome_qa,
 )
 
-from .ui_theme import render_tactic_labels
+from .presentation import COMPANION_VIEW_LABELS, TACTIC_NAMES
+from .tour_ui import LIVE_HINTS_HIDDEN, render_hint, tour_control
+from .spotlight_ui import anchor_context, native_anchor, trace_tour, guided_render_view
 from .profile_ui import (
     render_profile,
     render_trajectory,
@@ -55,6 +59,7 @@ from .profile_ui import (
     render_profile_qa,
 )
 from .public_access import log_current_exception
+from .ui_theme import render_tactic_labels
 
 from .recommendation_service import (
     synchronize_recommendations,
@@ -69,6 +74,7 @@ from .augmentation_ui import render_augmentation_qa
 from .contextual_service import (
     HISTORICAL,
     synchronize_active_recommendations,
+    captured_active_record,
 )
 
 # ============================================================
@@ -78,31 +84,7 @@ from .contextual_service import (
 # Preserve the original classifier identifiers internally.
 # Translate them into readable names only for presentation.
 
-TACTIC_NAMES = {
-    "goal_specification":
-        "Goal Specification",
-
-    "context_provision":
-        "Context Provision",
-
-    "requirements_constraints":
-        "Requirements & Constraints",
-
-    "clarification_elaboration":
-        "Clarification & Elaboration",
-
-    "correction_revision":
-        "Correction & Revision",
-
-    "approach_exploration_brainstorming":
-        "Approach Exploration & Brainstorming",
-
-    "verification_challenge":
-        "Verification & Challenge",
-
-    "collaborative_task_management":
-        "Collaborative Task Management",
-}
+# TACTIC_NAMES is shared by all presentation modules.
 
 
 # ============================================================
@@ -229,6 +211,9 @@ def render_overview(
     recommendation=None,
     *,
     intelligence="historical",
+    tour_hint=None,
+    navigation_key=None,
+    spotlight_target=None,
 ):
     """
     Render the compact primary Companion workspace.
@@ -278,57 +263,66 @@ def render_overview(
     # 3. LATEST STEERING BEHAVIOR
     # ========================================================
 
-    st.markdown("**Latest Steering Behavior**")
+    with anchor_context(st, spotlight_target, "tactics"):
+        st.markdown("**How You Guided the AI**")
 
-    latest = task_turns[-1]
+        latest = task_turns[-1]
 
-    analysis = latest.get(
-        "steering_analysis"
-    ) or {}
+        analysis = latest.get(
+            "steering_analysis"
+        ) or {}
 
-    prediction = analysis.get(
-        "prediction",
-        {},
-    )
-
-    if prediction.get("inference_status") != "ok":
-
-        st.caption(
-            "Steering classification unavailable."
+        prediction = analysis.get(
+            "prediction",
+            {},
         )
 
-    elif prediction.get("no_steering"):
+        if prediction.get("inference_status") != "ok":
 
-        status = "No steering tactic detected."
+            st.caption(
+                "Steering classification unavailable."
+            )
 
-        if prediction.get("uncertain_no_steering"):
+        elif prediction.get("no_steering"):
 
-            status += " Near threshold."
+            status = "No steering tactic detected."
 
-        st.caption(status)
+            if prediction.get("uncertain_no_steering"):
 
-    else:
+                status += " Near threshold."
 
-        render_tactic_labels(
-            prediction["tactics"],
-            TACTIC_NAMES,
-        )
+            st.caption(status)
+
+        else:
+
+            render_tactic_labels(
+                prediction["tactics"],
+                TACTIC_NAMES,
+            )
 
     # ========================================================
     # 4. CURRENT CONVERSATIONAL OUTCOMES
     # ========================================================
 
+    if tour_hint and tour_hint.section == "tactics":
+        render_hint(st, tour_hint, navigation_key=navigation_key, selected_view="Overview")
+
     render_outcome_overview(state)
+    if tour_hint and tour_hint.section == "outcomes":
+        render_hint(st, tour_hint, navigation_key=navigation_key, selected_view="Overview")
 
     # ========================================================
     # 5. ACTIONABLE NEXT-PROMPT GUIDANCE
     # ========================================================
 
-    render_recommendations(
-        recommendation,
-        state=state,
-        intelligence=intelligence,
-    )
+    if tour_hint and tour_hint.section == "guidance":
+        render_hint(st, tour_hint, navigation_key=navigation_key, selected_view="Overview")
+    with anchor_context(st, spotlight_target, "guidance"):
+        render_recommendations(
+            recommendation,
+            state=state,
+            intelligence=intelligence,
+        )
 
 # ============================================================
 # 5. READ-ONLY QA DIAGNOSTICS
@@ -726,6 +720,9 @@ def render_steering_companion(
     qa_enabled: bool = False,
     *,
     intelligence=HISTORICAL,
+    captured_only=False,
+    tour_hint=None,
+    spotlight_target=None,
 ):
     """
     Render the height-constrained analytical workspace.
@@ -755,10 +752,10 @@ def render_steering_companion(
     # ========================================================
 
     try:
-        recommendation = synchronize_active_recommendations(
-            state,
-            intelligence,
-        )
+        # The public demo must use the offline captured decision only.
+        resolve = (captured_active_record if captured_only
+                   else synchronize_active_recommendations)
+        recommendation = resolve(state, intelligence)
 
     except Exception:
         log_current_exception()
@@ -804,22 +801,66 @@ def render_steering_companion(
     # 2. COMPACT WORKSPACE NAVIGATION
     # ========================================================
 
-    selected_view = st.selectbox(
-        "Companion view",
-        options=views,
-        key=navigation_key,
-        label_visibility="collapsed",
-    )
+    # Keep the native demo selectbox in the same container on every render.
+    # Changing a tour step must not move or recreate the interactive control.
+    with (native_anchor(st, "navigation") if captured_only else anchor_context(st, spotlight_target, "navigation")):
+        # Only live onboarding needs this control. Keep the captured demo's
+        # proven native navigation layout and widget registration unchanged.
+        hints_available = tour_hint is not None and not captured_only
+        if hints_available:
+            selector, hints = st.columns([3, 1.45], gap="small", vertical_alignment="center")
+        else:
+            selector = nullcontext()
+        with selector:
+            selected_view = st.selectbox(
+                "Explore your conversational behavior",
+                options=views,
+                format_func=lambda view: COMPANION_VIEW_LABELS[view],
+                key=navigation_key,
+                # Do not change widget registration parameters on a gate transition.
+                # The tour validates selections separately from widget availability.
+                disabled=False,
+                label_visibility="collapsed",
+                help=(
+                    "Overview: understand your latest prompt and suggestions.\n\n"
+                    "Your Steering Profile: compare your communication "
+                    "patterns with conversations in our research.\n\n"
+                    "Steering Over Time: see how your use of different "
+                    "steering techniques changes across prompts.\n\n"
+                    "Dissatisfaction Over Time: explore estimated signs "
+                    "of dissatisfaction throughout your task."
+                ),
+            )
+        if hints_available:
+            with hints:
+                if not tour_control(st, LIVE_HINTS_HIDDEN, widget_key="live_companion_tour_toggle"):
+                    tour_hint = None
+
+    # The demo consumes native widget state before entering this renderer.
+    # Never interrupt a selected chart with a second st.rerun().
+    if captured_only:
+        # Once a native selection has been confirmed, the active lesson owns
+        # its chart. A transient widget reset cannot render the wrong panel.
+        native_view = selected_view
+        selected_view = guided_render_view(st.session_state, native_view)
+        trace_tour(st.session_state, "render selected view", native_view=native_view,
+                   selected_view=selected_view)
 
     # ========================================================
     # 3. RENDER THE SELECTED ANALYTICAL VIEW
     # ========================================================
+
+    if selected_view != "Overview":
+        render_hint(st, tour_hint, navigation_key=navigation_key, selected_view=selected_view)
 
     if selected_view == "Overview":
         render_overview(
             state,
             recommendation=recommendation,
             intelligence=intelligence,
+            tour_hint=tour_hint,
+            navigation_key=navigation_key,
+            spotlight_target=spotlight_target,
         )
 
         # Overview renders the selected recommendations.
@@ -831,6 +872,7 @@ def render_steering_companion(
             state,
             TACTIC_NAMES,
             qa_enabled=qa_enabled,
+            **({"spotlight_target": spotlight_target} if spotlight_target else {}),
         )
 
     elif selected_view == "Steering Trajectory":
@@ -838,10 +880,11 @@ def render_steering_companion(
             state,
             TACTIC_NAMES,
             qa_enabled=qa_enabled,
+            **({"spotlight_target": spotlight_target} if spotlight_target else {}),
         )
 
     elif selected_view == "Outcome Trajectory":
-        render_outcome_trajectory(state)
+        render_outcome_trajectory(state, **({"spotlight_target": spotlight_target} if spotlight_target else {}))
 
     elif selected_view == "QA Diagnostics" and qa_enabled:
         render_qa(state)

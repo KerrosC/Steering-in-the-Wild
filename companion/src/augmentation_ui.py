@@ -36,50 +36,46 @@ from .contextual_service import (
 )
 
 from .prompt_augmentation import (
-    ADVISORY_MODE,
     SUPPORTED_MODES,
-    MODE_LABELS,
-    MODE_DESCRIPTIONS,
     build_augmentation_snapshot,
 )
 
-
+from .presentation import (
+    RECOMMENDATION_LABELS,
+    RECOMMENDATION_HELP,
+    GUIDANCE_LABELS,
+    GUIDANCE_HELP,
+)
 # ============================================================
 # 1. INDEPENDENT RECOMMENDATION AND STEERING CONTROLS
 # ============================================================
 
-def render_recommendation_intelligence(*, disabled=False):
+def render_recommendation_intelligence(*, disabled=False, key="recommendation_intelligence", on_change=None, args=None):
     """Select how next-prompt recommendations are produced."""
     return st.selectbox(
-        "Recommendations",
+        "Recommendation style",
         options=[HISTORICAL, CONTEXTUAL],
-        format_func=str.title,
+        format_func=lambda mode: RECOMMENDATION_LABELS[mode],
         index=0,
-        key="recommendation_intelligence",
+        key=key,
+        on_change=on_change, args=args,
         disabled=disabled,
-        help=(
-            "Historical: use the frozen evidence-informed policy.\n\n"
-            "Contextual: use an additional lightweight LLM to "
-            "select, personalize, generate or suppress suggestions."
-        ),
+        help=RECOMMENDATION_HELP,
     )
 
 
-def render_steering_mode(*, disabled=False):
-    """Independently control whether guidance augments responses."""
+def render_steering_mode(*, disabled=False, key="steering_mode", on_change=None, args=None):
+    """Control where steering guidance is presented."""
     return st.selectbox(
-        "Steering mode",
+        "Show guidance in",
         options=SUPPORTED_MODES,
         index=0,
-        format_func=lambda mode: MODE_LABELS[mode],
-        key="steering_mode",
+        format_func=lambda mode: GUIDANCE_LABELS[mode],
+        key=key,
+        on_change=on_change, args=args,
         disabled=disabled,
-        help=(
-            f"Advisory: {MODE_DESCRIPTIONS[ADVISORY_MODE]}\n\n"
-            f"Augmented: {MODE_DESCRIPTIONS['augmented']}"
-        ),
+        help=GUIDANCE_HELP,
     )
-
 
 # ============================================================
 # 2. CURRENT RECOMMENDATION PRESENTATION
@@ -241,12 +237,12 @@ def render_response_augmentation(turn):
         return
 
     with st.popover(
-        "Steering augmentation",
+        "How this response was guided",
         icon=":material/info:",
     ):
-        st.markdown("**Response augmentation**")
+        st.markdown("**Behind the response**")
 
-        st.caption("Original user prompt")
+        st.caption("Your original prompt")
 
         st.code(
             turn["user_prompt"],
@@ -266,7 +262,7 @@ def render_response_augmentation(turn):
                 f"Targeted guidance: {' · '.join(labels)}"
             )
 
-        st.caption("Additional instructions supplied to the assistant")
+        st.caption("Additional guidance given to the AI")
 
         st.code(
             snapshot["instruction"],
@@ -280,7 +276,7 @@ def render_response_augmentation(turn):
 
         if contract_status == "invited":
             st.caption(
-                "Steering decision: invitation returned."
+                "The AI included a suggestion for your next prompt."
             )
 
         elif contract_status == "suppressed":
@@ -289,12 +285,12 @@ def render_response_augmentation(turn):
             )
 
             st.caption(
-                f"Steering decision: suppressed ({reason})."
+                f"No steering suggestion included ({reason})."
             )
 
         elif contract_status in {"invalid", "incomplete"}:
             st.caption(
-                "Steering decision: invalid or incomplete contract."
+                "The AI did not follow the expected guidance format."
             )
 
         st.caption(

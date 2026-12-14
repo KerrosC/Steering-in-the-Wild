@@ -38,6 +38,7 @@ not the user's actual emotional state or satisfaction.
 import streamlit as st
 
 from .conversation_state import current_task_turns
+from .presentation import OUTCOME_LABELS
 
 
 # ============================================================
@@ -75,7 +76,7 @@ def render_outcome_overview(state: dict):
 
     task_turns = current_task_turns(state)
 
-    st.markdown("**Conversational Outcomes**")
+    st.markdown("**Conversation Signals**")
 
     if not task_turns:
 
@@ -110,45 +111,39 @@ def render_outcome_overview(state: dict):
     # 2. DISPLAY COMPACT SIDE-BY-SIDE METRICS
     # ========================================================
 
-    dsat_column, aggravation_column = st.columns(
-        2,
-        gap="xsmall",
-    )
+    # Keep full metric names. Wrap into one column before the labels
+    # become too narrow, regardless of the selected workspace mode.
+    metrics = st.grid(2, min_column_width=200, gap="xsmall")
+    dsat_column, aggravation_column = metrics.cell(), metrics.cell()
 
     with dsat_column:
-
         st.metric(
-            "DSAT",
+            OUTCOME_LABELS["DSAT"],
             (
                 f"{dsat_score:.3f}"
                 if dsat_score is not None
                 else "Unavailable"
             ),
             help=(
-                "Detector-derived score for expressed "
-                "dissatisfaction in the current user prompt. "
-                "It is a restricted feedback signal, not "
-                "a measure of actual user satisfaction. "
-                "Absence of detected dissatisfaction does "
-                "not establish satisfaction."
+                "An AI-estimated score for dissatisfaction "
+                "expressed in your latest prompt, on a scale of 0 to 1. Higher scores "
+                "indicate stronger detected signs of dissatisfaction."
             ),
         )
 
     with aggravation_column:
-
         st.metric(
-            "Aggravation",
+            OUTCOME_LABELS["Aggravation"],
             (
                 f"{aggravation_score:.3f}"
                 if aggravation_score is not None
                 else "Unavailable"
             ),
             help=(
-                "Mean of available DSAT scores across the "
-                "current and immediately preceding user "
-                "turns within the active task. This is a "
-                "detector-derived measure, not an assessment "
-                "of the user's emotional state."
+                "The average of available estimated "
+                "dissatisfaction scores from your latest two "
+                "prompts within the current task. This helps "
+                "track recent conversational friction."
             ),
         )
 
@@ -161,21 +156,21 @@ def render_outcome_overview(state: dict):
 
     if dsat_score is None:
 
-        st.caption("DSAT measurement unavailable.")
+        st.caption("Dissatisfaction score unavailable.")
 
     elif dsat.get("dsat_pred") == 1:
 
-        status = "Expressed dissatisfaction detected."
+        status = "Signs of dissatisfaction detected in your latest prompt."
 
         if dsat.get("dsat_uncertain"):
 
-            status += " Near threshold."
+            status += " Detection is uncertain."
 
         st.caption(status)
 
     elif dsat.get("dsat_pred") == 0:
 
-        status = "No dissatisfaction detected."
+        status = "No dissatisfaction detected in your latest prompt."
 
         if dsat.get("dsat_uncertain"):
 
@@ -185,7 +180,7 @@ def render_outcome_overview(state: dict):
 
     else:
 
-        st.caption("DSAT classification unavailable.")
+        st.caption("Dissatisfaction detection unavailable.")
 
 # ============================================================
 # 3. READ-ONLY OUTCOME QA DIAGNOSTICS
