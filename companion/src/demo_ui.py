@@ -12,7 +12,7 @@ from .welcome_ui import PROMPT_COMPOSER_KEY
 from .spotlight_ui import (
     POSITION_KEY, SPOTLIGHT_KEY, STYLE_KEY, MODE_KEY, NOTICE_KEY, load_assets,
     transition, select_destination, render_spotlight, anchor_context,
-    current_step, steps_for, prepared_prompt, native_anchor, trace_tour, is_gate, next_label,
+    current_step, steps_for, prepared_prompt, native_anchor, trace_tour, is_gate, next_label, step_description,
     reconcile_native_controls, guided_render_settings, can_send_prepared,
 )
 
@@ -192,7 +192,7 @@ def render_demo(st, layout_mode):
         st.progress(position / total)
     if active:
         if tour.get('visual_failed'):
-            st.info(f"**{step.title}**\n\n{step.description}")
+            st.info(f"**{step.title}**\n\n{step_description(step, mobile=mobile)}")
             if tour['step'] > 1 and st.button('Previous lesson', key='demo_native_previous'):
                 transition(session, 'previous')
                 st.rerun()
@@ -205,7 +205,7 @@ def render_demo(st, layout_mode):
             with st.expander(f"Tour controls · Step {tour['step']} of {len(steps_for(session))}",
                              expanded=step.section in ('profile', 'trajectory', 'outcomes', 'outcome_chart')):
                 st.caption(f"Step {tour['step']} of {len(steps_for(session))} · {step.title}")
-                st.write(step.description)
+                st.write(step_description(step, mobile=mobile))
                 if tour['step'] > 1 and st.button('Previous lesson', key='demo_recovery_previous'):
                     transition(session, 'previous')
                     st.rerun()
@@ -359,7 +359,7 @@ def render_demo(st, layout_mode):
                                            intelligence=intelligence, spotlight_target=target)
     if target and not tour.get('visual_failed'):
         try:
-            render_spotlight(st, target, assets)
+            render_spotlight(st, target, assets, mobile=mobile)
         except Exception as exc:
             trace_tour(session, 'bridge exception', exception_type=type(exc).__name__)
             transition(session, 'error')

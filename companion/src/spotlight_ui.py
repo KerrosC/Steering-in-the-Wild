@@ -625,7 +625,14 @@ STYLE = '''
 '''
 
 
-def _render_bridge(st, target, assets, *, state_key, bridge_key, steps, next_text, handler):
+def step_description(step, *, mobile=False):
+    """Explain mobile navigation on the first analytical lesson only."""
+    if mobile and step.section == "tactics" and step.prompt == 1:
+        return step.description + " Switch between Conversation and Companion using the tabs above."
+    return step.description
+
+
+def _render_bridge(st, target, assets, *, state_key, bridge_key, steps, next_text, handler, mobile=False):
     tour = st.session_state[state_key]
     position = tour["step"]
     step = steps[position - 1]
@@ -647,17 +654,17 @@ def _render_bridge(st, target, assets, *, state_key, bridge_key, steps, next_tex
 
     trace_tour(st.session_state, "mount spotlight", section=step.section, position=position)
     bridge(key=instance_key, data={"selector": ".st-key-" + target[1], "title": step.title,
-                                "description": step.description, "position": position,
+                                "description": step_description(step, mobile=mobile), "position": position,
                                 "total": len(steps), "token": token, "section": step.section,
                                 "nextLabel": next_text, "requiredView": step.required_view or step.action,
                                 "trace": os.environ.get("COMPANION_TOUR_TRACE", "").lower() == "true"},
            on_action_change=receive, height=1)
 
 
-def render_spotlight(st, target, assets):
+def render_spotlight(st, target, assets, *, mobile=False):
     _render_bridge(st, target, assets, state_key=SPOTLIGHT_KEY, bridge_key=BRIDGE_KEY,
                    steps=steps_for(st.session_state), next_text=next_label(st.session_state[SPOTLIGHT_KEY]["step"], steps_for(st.session_state)),
-                   handler=transition)
+                   handler=transition, mobile=mobile)
 
 
 def render_toolbar_spotlight(st, target, assets):

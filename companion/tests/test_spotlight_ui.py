@@ -230,6 +230,25 @@ class SpotlightTests(unittest.TestCase):
         self.assertEqual(current_step(s[SPOTLIGHT_KEY]['step'], steps_for(s)).section, 'profile')
         self.assertEqual(new['data']['section'], 'profile')
 
+    def test_mobile_tab_instruction_only_on_first_analytical_lesson(self):
+        from companion.src.spotlight_ui import step_description
+        st = MagicMock(); st.session_state = s = {}
+        transition(s, 'start'); advance_to(s, section='tactics')
+        assets = ('const companionSpotlightFactory=f;', '.driver-popover{}')
+        target = select_destination(s, 'demo', mobile=True)
+        before = deepcopy(s)
+        for mobile in (False, True):
+            render_spotlight(st, target, assets, mobile=mobile)
+            data = st.components.v2.component.return_value.call_args.kwargs['data']
+            self.assertEqual(data['position'], 2)
+            self.assertEqual(data['total'], 14)
+            self.assertEqual(data['description'], step_description(STEPS[1], mobile=mobile))
+            self.assertEqual('tabs above' in data['description'], mobile)
+        self.assertEqual(s, before)
+        self.assertEqual(len(ADVANCED_STEPS), 6)
+        for step in STEPS[:1] + STEPS[2:] + ADVANCED_STEPS:
+            self.assertEqual(step_description(step, mobile=True), step.description)
+
     def test_failed_anchor_keeps_same_lesson_active(self):
         s = {}; transition(s, 'start')
         advance_to(s, section='profile')
