@@ -47,6 +47,7 @@ from project_branding import (
 )
 
 from .benchmark_service import TACTIC_CODES
+from .presentation import TACTIC_DEFINITIONS, TACTIC_NAMES, TACTIC_SHORT_NAMES
 
 
 # ============================================================
@@ -94,27 +95,20 @@ def render_tactic_labels(
             BRAND_COLORS["neutral"],
         )
 
-        name = escape(
-            display_names.get(label, label),
-            quote=True,
-        )
-
-        code = escape(
-            TACTIC_CODES.get(label, ""),
-            quote=True,
-        )
-
-        # Avoid repeating abbreviated tactic names in compact
-        # recommendation cards. Preserve full analytical labels.
-        label_text = (
-            f"<strong>{code}</strong>"
-            if name == code
-            else f"<strong>{code}</strong> · {name}"
+        # Keep public labels compact and retain canonical names and codes
+        # as accessible metadata. Never modify the analytical identity.
+        full_name = TACTIC_NAMES.get(label, display_names.get(label, label))
+        short_name = TACTIC_SHORT_NAMES.get(label, full_name)
+        code = TACTIC_CODES.get(label, "")
+        definition = TACTIC_DEFINITIONS.get(label, "")
+        label_text = escape(short_name, quote=True)
+        description = escape(
+            f"{full_name} ({code}) — {definition}", quote=True,
         )
 
         chips.append(
             f"""
-            <span style="
+            <span title="{description}" tabindex="0" aria-label="{description}" style="
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;

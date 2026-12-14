@@ -64,6 +64,19 @@ from src.public_access import (
     log_current_exception,
 )
 from src.provider_budget import PublicRequestBlocked
+from src.welcome_ui import PROMPT_COMPOSER_KEY, render_welcome
+from src.demo_ui import ACTIVE_KEY as DEMO_ACTIVE_KEY, enter_demo, render_demo
+from src.tour_ui import LIVE_HINTS_HIDDEN, live_hint, render_hint, tour_control
+from src.live_guidance import initialize_public_defaults, guidance_visible_for_submission
+from src.spotlight_ui import (
+    anchor_context, load_assets, toolbar_destination, toolbar_transition,
+    render_toolbar_spotlight,
+)
+from src.workspace_layout import (
+    LAYOUT_OPTIONS,
+    detect_initial_workspace,
+    resolve_workspace_layout,
+)
 from src.config import (
     APP_NAME,
     LLM_API_KEY,
@@ -245,6 +258,8 @@ public_prompt_attempts = (
 if PUBLIC_MODE:
     st.session_state.pop("synthetic_workspace", None)
 
+initialize_public_defaults(st.session_state, public_mode=PUBLIC_MODE)
+
 # Maintain event history independently of the active
 # conversation so conversation resets do not erase QA records.
 
@@ -355,6 +370,10 @@ unresolved = (
 # Use a compact heading and consolidate provider identity
 # and active task information into one caption.
 st.header(APP_NAME)
+st.markdown(
+    "Discover how you work with AI and get guidance "
+    "on what to say next."
+)
 if PUBLIC_MODE:
     st.caption(
         "**Research demonstration.** Prompts and relevant conversation "
@@ -380,7 +399,9 @@ task_summary = (
     f"{conversation_turn_label}"
 )
 
-if is_synthetic:
+if st.session_state.get(DEMO_ACTIVE_KEY) and not is_synthetic and not state["turns"]:
+    st.caption("Interactive example · no live AI requests")
+elif is_synthetic:
     st.caption(
         f"Scripted conversation · Local analytical inference"
         f" · {task_summary}"
@@ -413,15 +434,60 @@ else:
 # 3.1 Compact workspace toolbar
 # ------------------------------------------------------------
 
-control_1, control_2, control_3, control_4, control_5 = st.columns(
-    [1.25, 1.25, 1.65, 1.5, 1.2],
-    gap="small",
-    vertical_alignment="bottom",
+# Resolve a concrete workspace before rendering controls. The preference
+# is separate from the effective Desktop/Mobile value used by presentation
+# snapshots and submission-time augmentation.
+detected_layout = detect_initial_workspace(
+    st, allow_probe=not state["turns"] and not is_synthetic,
+)
+layout_mode = resolve_workspace_layout(
+    st.session_state.get("workspace_layout", "Auto"), detected_layout,
+    public_mode=PUBLIC_MODE,
 )
 
-with control_1:
+# The demo is a separate read-only workspace. Stop before live controls,
+# inference, usage accounting, or presentation capture can execute.
+if st.session_state.get(DEMO_ACTIVE_KEY) and not is_synthetic and not state["turns"]:
+    render_demo(st, layout_mode)
+    st.stop()
+
+# Optional live toolbar tour: only before a conversation starts. The actual
+# controls remain unchanged and no action is performed on the visitor's behalf.
+toolbar_assets = load_assets() if not is_synthetic and not state["turns"] else None
+toolbar_target = toolbar_destination(st.session_state, eligible=bool(toolbar_assets))
+if toolbar_target:
+    if st.button("End chat controls tour", key="stop_toolbar_tour", width="content"):
+        toolbar_transition(st.session_state, "skip")
+        st.rerun()
+
+# Native grids wrap to the available content width, including when the
+# developer sidebar is open. Mobile keeps chat actions immediately visible
+# and places configuration in an expandable, full-width group.
+if layout_mode == "Mobile":
+    actions = st.grid(2, min_column_width=128, gap="xsmall")
+    control_1, control_2 = actions.cell(), actions.cell()
+    with st.expander("Chat settings", expanded=bool(toolbar_target)):
+        settings = st.grid(
+            2 if PUBLIC_MODE else 3, min_column_width=190, gap="small",
+        )
+        control_3, control_4 = settings.cell(), settings.cell()
+        if not PUBLIC_MODE:
+            control_5 = settings.cell()
+else:
+    toolbar = st.grid(
+        4 if PUBLIC_MODE else 5,
+        min_column_width=185, gap="small", vertical_alignment="bottom",
+    )
+    control_1, control_2, control_3, control_4 = (
+        toolbar.cell() for _ in range(4)
+    )
+    if not PUBLIC_MODE:
+        control_5 = toolbar.cell()
+
+with control_1, anchor_context(st, toolbar_target, "new_chat"):
     if st.button(
-        "New Conversation",
+        "New Chat",
+        help="Start a fresh conversation and reset its steering analysis.",
         disabled=(
             busy or is_synthetic
             or (PUBLIC_MODE and not state["turns"])
@@ -444,9 +510,11 @@ with control_1:
 
         st.rerun()
 
-with control_2:
+with control_2, anchor_context(st, toolbar_target, "new_task"):
     if st.button(
         "Start New Task",
+        help=("Begin a new task and reset task-level analysis while "
+              "keeping the conversation and earlier chat context."),
         disabled=(
             unresolved or is_synthetic
             or (PUBLIC_MODE and not current_task_turns(state))
@@ -457,29 +525,40 @@ with control_2:
         record_event(events, state, "task_started")
         st.rerun()
 
-with control_3:
+with control_3, anchor_context(st, toolbar_target, "recommendation_style"):
     recommendation_intelligence = (
         render_recommendation_intelligence(
             disabled=unresolved or is_synthetic,
         )
     )
 
-with control_4:
+with control_4, anchor_context(st, toolbar_target, "guidance_mode"):
     steering_mode = render_steering_mode(
         disabled=unresolved or is_synthetic,
     )
 
-with control_5:
-    layout_mode = st.selectbox(
-        "Workspace layout",
-        options=["Desktop", "Mobile"],
-        index=0,
-        key="workspace_layout",
-        help=(
-            "Desktop displays the conversation and Companion "
-            "side by side. Mobile provides full-width navigation."
-        ),
-    )
+if toolbar_target:
+    try:
+        render_toolbar_spotlight(st, toolbar_target, toolbar_assets)
+    except Exception:
+        toolbar_transition(st.session_state, "error")
+        st.rerun()
+
+# Workspace overrides are a research/QA tool, not a public setting.
+if not PUBLIC_MODE:
+    with control_5:
+        st.selectbox(
+            "Workspace layout",
+            options=LAYOUT_OPTIONS,
+            index=0,
+            key="workspace_layout",
+            disabled=busy,
+            help=(
+                "Auto chooses a layout based on your browser width when you "
+                "first open the app. Desktop displays both panels side by side; "
+                "Mobile provides full-width tabs. You can override Auto between responses."
+            ),
+        )
 
 # ------------------------------------------------------------
 # 3.2 Developer settings
@@ -509,7 +588,7 @@ if not PUBLIC_MODE:
 # ============================================================
 
 # Preserve the established workspace dimensions and behavior.
-# Layout preference is now selected in the header toolbar.
+# Public layout is automatic; research mode permits manual overrides.
 
 CHAT_TRANSCRIPT_HEIGHT = 650
 PROMPT_COMPOSER_ALLOWANCE = 70
@@ -594,11 +673,11 @@ with chat_column:
     if not is_mobile:
         st.subheader("Conversation")
 
-    # Use a fixed-height scrollable container so that long
-    # conversations do not continually push the prompt
-    # composer farther down the page.
+    # Let the empty welcome screen fit its content on mobile, so
+    # starter buttons are not hidden inside a short nested scroll area.
+    # Keep the established scrollable transcript for active conversations.
     transcript = st.container(
-        height=transcript_height,
+        height="content" if is_mobile and not state["turns"] else transcript_height,
         border=True,
     )
 
@@ -608,14 +687,17 @@ with chat_column:
         # 5.1 Empty conversation state
         # ----------------------------------------------------
 
-        # Provide introductory guidance before the first
-        # user prompt has been submitted.
-        if not state["turns"]:
-
-            st.markdown(
-                "Start a conversation by describing "
-                "what you would like to accomplish."
-            )
+        # Starter controls are restricted to the visible empty live chat.
+        # Their only effect is an editable draft in the existing composer.
+        if not state["turns"] and show_chat and not is_synthetic:
+            render_welcome(st)
+            demo_grid = st.grid(2, min_column_width=200, gap="xsmall")
+            with demo_grid.cell():
+                if st.button("Explore the Steering Companion", key="open_public_demo", width="stretch"):
+                    enter_demo(st)
+            with demo_grid.cell():
+                if st.button("Explore the Chat Controls", key="open_controls_demo", width="stretch"):
+                    enter_demo(st, controls=True)
 
         # ----------------------------------------------------
         # 5.2 Render existing conversation history
@@ -1148,6 +1230,10 @@ with chat_column:
     # --------------------------------------------------------
 
     if is_mobile and show_chat and not unresolved:
+        if PUBLIC_MODE and not is_synthetic and not show_companion:
+            hint = live_hint(state)
+            if hint and tour_control(st, LIVE_HINTS_HIDDEN, widget_key="live_chat_tour_toggle"):
+                render_hint(st, hint, mobile_chat=True)
         try:
             mobile_recommendation = (
                 synchronize_active_recommendations(
@@ -1160,6 +1246,9 @@ with chat_column:
                 mobile_recommendation,
                 state=state,
                 intelligence=recommendation_intelligence,
+                enable_prompt_starters=(not is_synthetic and not toolbar_target
+                    and (not PUBLIC_MODE or len(state["turns"]) < MAX_CONVERSATION_TURNS)),
+                mobile=True,
             )
 
         except Exception:
@@ -1189,15 +1278,19 @@ with chat_column:
             unresolved
             or is_synthetic
             or conversation_limit_reached
+            or bool(toolbar_target)
         ),
         max_chars=(
             MAX_PROMPT_CHARS if PUBLIC_MODE else None
         ),
-        key="prompt_composer",
+        key=PROMPT_COMPOSER_KEY,
     )
 
     # Validate incoming prompts on the server before creating
     # a turn or executing analytical inference.
+    if toolbar_target:
+        prompt = None
+
     if PUBLIC_MODE and prompt:
         if unresolved or is_synthetic or not show_chat:
             prompt = None
@@ -1224,9 +1317,8 @@ with chat_column:
             f"companion_view_{state['conversation_id']}"
         )
 
-        allow_visible = (
-                is_mobile
-                or st.session_state.get(navigation_key) == "Overview"
+        allow_visible = guidance_visible_for_submission(
+            layout_mode, st.session_state.get(navigation_key), show_chat=show_chat,
         )
 
         try:
@@ -1292,10 +1384,16 @@ if show_companion:
             border=True,
             gap="xsmall",
         ):
+            hint = live_hint(state) if PUBLIC_MODE and not is_synthetic and not unresolved else None
             companion_recommendation = render_steering_companion(
                 state,
                 qa_enabled=qa_enabled,
                 intelligence=recommendation_intelligence,
+                tour_hint=hint,
+                persistent_guidance=not is_synthetic,
+                enable_prompt_starters=(not is_synthetic and not unresolved and not toolbar_target
+                    and (not PUBLIC_MODE or len(state["turns"]) < MAX_CONVERSATION_TURNS)),
+                mobile=is_mobile,
             )
 
             if not is_mobile:
