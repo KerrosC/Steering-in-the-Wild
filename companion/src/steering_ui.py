@@ -50,6 +50,7 @@ from .outcome_ui import (
 )
 
 from .presentation import COMPANION_VIEW_LABELS, TACTIC_NAMES
+from .live_guidance import ANALYTICAL_VIEWS
 from .tour_ui import LIVE_HINTS_HIDDEN, render_hint, tour_control
 from .spotlight_ui import anchor_context, native_anchor, trace_tour, guided_render_view
 from .profile_ui import (
@@ -214,6 +215,8 @@ def render_overview(
     tour_hint=None,
     navigation_key=None,
     spotlight_target=None,
+    enable_prompt_starters=False,
+    mobile=False,
 ):
     """
     Render the compact primary Companion workspace.
@@ -255,6 +258,7 @@ def render_overview(
             recommendation,
             state=state,
             intelligence=intelligence,
+            enable_prompt_starters=enable_prompt_starters, mobile=mobile,
         )
 
         return
@@ -322,6 +326,7 @@ def render_overview(
             recommendation,
             state=state,
             intelligence=intelligence,
+            enable_prompt_starters=enable_prompt_starters, mobile=mobile,
         )
 
 # ============================================================
@@ -723,6 +728,9 @@ def render_steering_companion(
     captured_only=False,
     tour_hint=None,
     spotlight_target=None,
+    persistent_guidance=False,
+    enable_prompt_starters=False,
+    mobile=False,
 ):
     """
     Render the height-constrained analytical workspace.
@@ -769,12 +777,7 @@ def render_steering_companion(
     # 1. REGISTER AVAILABLE ANALYTICAL VIEWS
     # ========================================================
 
-    views = [
-        "Overview",
-        "Steering Profile",
-        "Steering Trajectory",
-        "Outcome Trajectory",
-    ]
+    views = list(ANALYTICAL_VIEWS)
 
     if qa_enabled:
 
@@ -853,6 +856,16 @@ def render_steering_companion(
     if selected_view != "Overview":
         render_hint(st, tour_hint, navigation_key=navigation_key, selected_view=selected_view)
 
+    # Live users retain the same complete guidance cards when exploring
+    # analytical views. Demo/QA navigation and anchors stay unchanged.
+    presented = None
+    if (persistent_guidance and not captured_only
+            and selected_view in ANALYTICAL_VIEWS[1:]):
+        presented = render_recommendations(
+            recommendation, state=state, intelligence=intelligence,
+            enable_prompt_starters=enable_prompt_starters, mobile=mobile,
+        )
+
     if selected_view == "Overview":
         render_overview(
             state,
@@ -861,6 +874,8 @@ def render_steering_companion(
             tour_hint=tour_hint,
             navigation_key=navigation_key,
             spotlight_target=spotlight_target,
+            enable_prompt_starters=enable_prompt_starters and not captured_only,
+            mobile=mobile,
         )
 
         # Overview renders the selected recommendations.
@@ -889,6 +904,5 @@ def render_steering_companion(
     elif selected_view == "QA Diagnostics" and qa_enabled:
         render_qa(state)
 
-    # Other analytical views do not present recommendations
-    # for the next user prompt.
-    return None
+    # Only actually rendered live guidance authorizes presentation capture.
+    return presented

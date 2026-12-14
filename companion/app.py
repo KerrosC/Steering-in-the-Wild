@@ -67,6 +67,7 @@ from src.provider_budget import PublicRequestBlocked
 from src.welcome_ui import PROMPT_COMPOSER_KEY, render_welcome
 from src.demo_ui import ACTIVE_KEY as DEMO_ACTIVE_KEY, enter_demo, render_demo
 from src.tour_ui import LIVE_HINTS_HIDDEN, live_hint, render_hint, tour_control
+from src.live_guidance import initialize_public_defaults, guidance_visible_for_submission
 from src.spotlight_ui import (
     anchor_context, load_assets, toolbar_destination, toolbar_transition,
     render_toolbar_spotlight,
@@ -256,6 +257,8 @@ public_prompt_attempts = (
 # Public sessions cannot enter or retain a synthetic workspace.
 if PUBLIC_MODE:
     st.session_state.pop("synthetic_workspace", None)
+
+initialize_public_defaults(st.session_state, public_mode=PUBLIC_MODE)
 
 # Maintain event history independently of the active
 # conversation so conversation resets do not erase QA records.
@@ -1243,6 +1246,9 @@ with chat_column:
                 mobile_recommendation,
                 state=state,
                 intelligence=recommendation_intelligence,
+                enable_prompt_starters=(not is_synthetic and not toolbar_target
+                    and (not PUBLIC_MODE or len(state["turns"]) < MAX_CONVERSATION_TURNS)),
+                mobile=True,
             )
 
         except Exception:
@@ -1311,9 +1317,8 @@ with chat_column:
             f"companion_view_{state['conversation_id']}"
         )
 
-        allow_visible = (
-                is_mobile
-                or st.session_state.get(navigation_key) == "Overview"
+        allow_visible = guidance_visible_for_submission(
+            layout_mode, st.session_state.get(navigation_key), show_chat=show_chat,
         )
 
         try:
@@ -1385,6 +1390,10 @@ if show_companion:
                 qa_enabled=qa_enabled,
                 intelligence=recommendation_intelligence,
                 tour_hint=hint,
+                persistent_guidance=not is_synthetic,
+                enable_prompt_starters=(not is_synthetic and not unresolved and not toolbar_target
+                    and (not PUBLIC_MODE or len(state["turns"]) < MAX_CONVERSATION_TURNS)),
+                mobile=is_mobile,
             )
 
             if not is_mobile:

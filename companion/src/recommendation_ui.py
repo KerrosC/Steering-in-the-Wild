@@ -23,6 +23,8 @@ from .benchmark_service import TACTIC_CODES
 from .conversation_state import current_task_turns
 from .ui_theme import render_tactic_labels
 from .presentation import TACTIC_NAMES
+from .live_guidance import starter_identity, apply_prompt_starter
+from .public_access import PUBLIC_MODE
 
 # ============================================================
 # 1. USER-FACING GUIDANCE
@@ -132,7 +134,7 @@ def render_guidance_source(record, state, intelligence):
         )
 
 
-def render_recommendation_card(message):
+def render_recommendation_card(message, *, starter=None, mobile=False, workspace="panel"):
     """
     Render the same recommendation identity, provenance,
     taxonomy tags and wording across workspace layouts.
@@ -172,6 +174,17 @@ def render_recommendation_card(message):
         else:
             st.markdown(message["message"])
 
+        if starter is not None:
+            # Keep this action inside the card, and use distinct identities
+            # when the same recommendation is presented in different workspaces.
+            st.button(
+                "Use suggestion", width="content", icon=":material/edit:",
+                key="guidance_starter_" + "_".join(map(str, starter)) + "_" + workspace,
+                help="Fill the message box with an editable follow-up. Replaces the current draft.",
+                on_click=apply_prompt_starter,
+                args=(st.session_state, starter, mobile, PUBLIC_MODE),
+            )
+
 
 # ------------------------------------------------------------
 # 1.2 Desktop recommendation presentation
@@ -182,6 +195,8 @@ def render_recommendations(
     *,
     state=None,
     intelligence="historical",
+    enable_prompt_starters=False,
+    mobile=False,
 ):
     """
     Render captured recommendations in the Companion Overview.
@@ -233,7 +248,12 @@ def render_recommendations(
         return record
 
     for message in messages:
-        render_recommendation_card(message)
+        starter = (starter_identity(state, record, message, intelligence)
+                   if enable_prompt_starters else None)
+        if starter is None:
+            render_recommendation_card(message)
+        else:
+            render_recommendation_card(message, starter=starter, mobile=mobile)
 
         record_display(
             record,
@@ -340,6 +360,8 @@ def render_mobile_guidance(
     *,
     state=None,
     intelligence="historical",
+    enable_prompt_starters=False,
+    mobile=True,
 ):
     """
     Present captured next-prompt guidance above the mobile
@@ -371,7 +393,12 @@ def render_mobile_guidance(
         return record
 
     for message in messages:
-        render_recommendation_card(message)
+        starter = (starter_identity(state, record, message, intelligence)
+                   if enable_prompt_starters else None)
+        if starter is None:
+            render_recommendation_card(message)
+        else:
+            render_recommendation_card(message, starter=starter, mobile=mobile, workspace="chat")
 
         record_display(
             record,
